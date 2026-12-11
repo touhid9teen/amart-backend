@@ -39,9 +39,14 @@ class AdminLoginSerializer(serializers.Serializer):
 
 
 class AdminProfileSerializer(serializers.ModelSerializer):
+    name = serializers.SerializerMethodField()
+
     class Meta:
         model = User
-        fields = ['id', 'email', 'first_name', 'last_name', 'role', 'is_active', 'date_joined', 'last_login']
+        fields = ['id', 'email', 'name', 'first_name', 'last_name', 'role', 'is_active', 'date_joined', 'last_login']
+
+    def get_name(self, obj):
+        return f"{obj.first_name} {obj.last_name}".strip() or obj.email
 
 
 # ──────────────────────────────────────────────

@@ -17,6 +17,11 @@ from rest_framework.parsers import JSONParser, FormParser, MultiPartParser
 
 from store.models import Category, Product
 from order.models import Order, OrderItem
+from order.inventory import (
+    InventoryInvariantError,
+    InvalidOrderStatusTransition,
+    transition_order_status,
+)
 from admin_dashboard.models import Brand, Review, Coupon, InventoryLog, SystemSetting
 from admin_dashboard.serializers import (
     AdminLoginSerializer,
@@ -624,7 +629,6 @@ class AdminOrderStatusUpdate(APIView):
         if permission_error:
             return permission_error
 
-        order = get_object_or_404(Order, pk=pk)
         serializer = OrderStatusUpdateSerializer(data=request.data)
         if not serializer.is_valid():
             return Response(
@@ -632,13 +636,34 @@ class AdminOrderStatusUpdate(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        order.status = serializer.validated_data['status']
-        order.save(update_fields=['status'])
+        try:
+            order, changed = transition_order_status(
+                pk, serializer.validated_data['status']
+            )
+        except Order.DoesNotExist:
+            return Response(
+                {"success": False, "message": "Order not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        except InvalidOrderStatusTransition as error:
+            return Response(
+                {"success": False, "message": str(error)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except InventoryInvariantError as error:
+            return Response(
+                {"success": False, "message": str(error)},
+                status=status.HTTP_409_CONFLICT,
+            )
 
         return Response(
             {
                 "success": True,
-                "message": f"Order status updated to '{order.get_status_display()}'.",
+                "message": (
+                    f"Order status updated to '{order.get_status_display()}'."
+                    if changed
+                    else f"Order is already '{order.get_status_display()}'."
+                ),
                 "data": {"id": order.pk, "status": order.status},
             }
         )
